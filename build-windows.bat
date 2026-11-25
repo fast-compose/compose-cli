@@ -1,1 +1,0 @@
-.\gradlew installDist -PlocalEngine=../fast-compose

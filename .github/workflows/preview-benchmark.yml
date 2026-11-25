@@ -1,0 +1,296 @@
+name: Preview benchmark (JetNews)
+
+# Renders the same JetNews (android/compose-samples) @Preview functions with the Fast Compose CLI and the Android CLI,
+# times every run, and uploads the images, timings and logs as artifacts.
+
+on:
+  workflow_dispatch:
+    inputs:
+      runs:
+        description: Repeats for each warm and edit scenario
+        default: "3"
+      fast_compose_version:
+        description: Fast Compose CLI release (without the v)
+        default: "0.3.0"
+      samples_ref:
+        description: compose-samples branch or tag
+        default: main
+      tools:
+        description: Tools to run
+        default: fast-compose,android-cli
+      android_preview_args:
+        description: Extra arguments for 'android preview render'
+        default: ""
+      android_build_args:
+        description: Extra Gradle arguments for the Android CLI (after --)
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Install Android CLI
+        run: |
+          curl -fsSL https://dl.google.com/android/cli/latest/linux_x86_64/install.sh | bash
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Install Fast Compose CLI
+        env:
+          VERSION: ${{ inputs.fast_compose_version }}
+        run: |
+          curl -fsSL -o fast-compose.zip "https://github.com/fast-compose/compose-cli/releases/download/v$VERSION/fast-compose-$VERSION-linux-x64.zip"
+          unzip -q fast-compose.zip -d "$HOME/fast-compose"
+          echo "$HOME/fast-compose/fast-compose-$VERSION-linux-x64/bin" >> "$GITHUB_PATH"
+
+      # JetNews is one Gradle project with an :app module and no product flavors, so the Android CLI's default
+      # debug variant exists.
+      - name: Clone JetNews
+        env:
+          REF: ${{ inputs.samples_ref }}
+        run: git clone --depth 1 --branch "$REF" https://github.com/android/compose-samples.git compose-samples
+
+      - name: Machine and versions
+        run: |
+          mkdir -p bench-out
+          {
+            echo "Runner: $(nproc) CPUs, $(free -g | awk '/Mem:/ {print $2}') GB RAM, $(lsb_release -ds)"
+            echo "CPU: $(lscpu | grep 'Model name' | sed 's/Model name: *//')"
+            echo "Java: $(java -version 2>&1 | head -1)"
+            echo "Android CLI: $(android --version 2>/dev/null | head -1)"
+            echo "Fast Compose CLI: $(fast-compose version 2>&1 | tail -1)"
+            echo "compose-samples: $(git -C compose-samples rev-parse HEAD)"
+            echo "ANDROID_HOME: $ANDROID_HOME"
+          } | tee bench-out/machine.txt
+          { echo '## Machine'; echo '```'; cat bench-out/machine.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          android preview render --help > bench-out/android-preview-help.txt 2>&1 || true
+
+      - name: Write benchmark script
+        run: |
+          cat > bench.py <<'PY'
+          #!/usr/bin/env python3
+          """Fast Compose CLI vs Android CLI: render the same JetNews previews and time them."""
+          import json, os, re, shutil, statistics, subprocess, sys, time
+          from pathlib import Path
+
+          PROJECT = Path(os.environ.get("PROJECT_DIR", "compose-samples/JetNews")).resolve()
+          OUT = Path(os.environ.get("OUT_DIR", "bench-out")).resolve()
+          RUNS = int(os.environ.get("RUNS", "3"))
+          FC = os.environ.get("FC_BIN", "fast-compose")
+          ANDROID = os.environ.get("ANDROID_BIN", "android")
+          SDK = os.environ.get("ANDROID_HOME", "")
+          PREVIEW_ARGS = os.environ.get("ANDROID_PREVIEW_ARGS", "").split()
+          BUILD_ARGS = os.environ.get("ANDROID_BUILD_ARGS", "").split()
+          TOOLS = [t.strip() for t in os.environ.get("TOOLS", "fast-compose,android-cli").split(",") if t.strip()]
+
+          SCREENS = {  # name -> (gradle module, screen file)
+              "Home":        (":app", "HomeScreens.kt"),
+              "PostCards":   (":app", "PostCards.kt"),
+              "Interests":   (":app", "InterestsScreen.kt"),
+              "Post":        (":app", "PostScreen.kt"),
+              "PostContent": (":app", "PostContent.kt"),
+          }
+
+          def find_file(module, name):
+              base = PROJECT / module.strip(":").replace(":", "/") / "src" / "main"
+              hits = list(base.rglob(name))
+              if len(hits) != 1:
+                  sys.exit(f"Expected one {name} under {base}, found {hits}")
+              return hits[0]
+
+          def preview_functions(path):
+              """Functions annotated with @Preview or a multi-preview annotation (a name with 'Preview' in it)."""
+              text = path.read_text()
+              pkg = re.search(r"^package\s+([\w.]+)", text, re.M).group(1)
+              cls = path.stem + "Kt"
+              funs, pending, depth = [], [], 0
+              for line in text.splitlines():
+                  s = line.strip()
+                  if depth > 0:
+                      depth += s.count("(") - s.count(")")
+                      continue
+                  if s.startswith("@"):
+                      name = re.match(r"@([\w.]+)", s).group(1).split(".")[-1]
+                      pending.append(name)
+                      depth = s.count("(") - s.count(")")
+                      continue
+                  m = re.match(r"(?:(?:private|internal|public)\s+)?fun\s+(\w+)\s*\(", s)
+                  if m and any("Preview" in a and a != "PreviewParameter" for a in pending):
+                      funs.append(f"{pkg}.{cls}.{m.group(1)}")
+                  if s and not s.startswith("//"):
+                      pending = []
+              return funs
+
+          def run(cmd, log_path, cwd):
+              """Runs cmd, writes each output line with its time offset, returns (seconds, exit code)."""
+              log_path.parent.mkdir(parents=True, exist_ok=True)
+              print(f"\n$ {' '.join(cmd)}", flush=True)
+              start = time.monotonic()
+              with open(log_path, "w") as log:
+                  log.write(f"0.000\t$ {' '.join(cmd)}\n")
+                  p = subprocess.Popen(cmd, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                       stdin=subprocess.DEVNULL, text=True, errors="replace")
+                  for line in p.stdout:
+                      log.write(f"{time.monotonic() - start:.3f}\t{line}")
+                      print(line, end="", flush=True)
+                  code = p.wait()
+              secs = time.monotonic() - start
+              print(f"-> {secs:.2f}s, exit code {code}", flush=True)
+              return secs, code
+
+          def touch_sources(files, i):
+              """A one-line edit in every screen file, as a developer would make."""
+              for f in files:
+                  with open(f, "a") as fh:
+                      fh.write(f"\n// benchmark edit {i}\n")
+
+          def images(dest):
+              """The PNG images a run wrote, so a run that failed fast can't pass as a fast render."""
+              return len(list(dest.rglob("*.png"))) if dest.exists() else 0
+
+          def render_fast_compose(files, dest, log):
+              if dest.exists():
+                  shutil.rmtree(dest)
+              cmd = [FC, "render", *[str(f.relative_to(PROJECT)) for f in files], "--no-progress", "-o", str(dest)]
+              secs, code = run(cmd, log, PROJECT)
+              return secs, code, images(dest)
+
+          def render_android(previews, dest, log, daemon=False):
+              """One call per Gradle module, with every preview of it; the time is the total of the calls."""
+              if dest.exists():
+                  shutil.rmtree(dest)
+              modules = {}
+              for module, fqns in previews.values():
+                  modules.setdefault(module, []).extend(fqns)
+              total, worst = 0.0, 0
+              for module, fqns in modules.items():
+                  name = module.strip(":").replace(":", "-") or "root"
+                  cmd = [ANDROID]
+                  if SDK:
+                      cmd.append(f"--sdk={SDK}")
+                  cmd += ["preview", "render", module, *[f"--fqn={q}" for q in fqns], f"--output={dest / name}", *PREVIEW_ARGS]
+                  if daemon:
+                      cmd.append("--daemon")
+                  if BUILD_ARGS:
+                      cmd += ["--", *BUILD_ARGS]
+                  secs, code = run(cmd, log.with_name(f"{log.stem}-{name}.log"), PROJECT)
+                  total += secs
+                  worst = max(worst, code)
+              return total, worst, images(dest)
+
+          def main():
+              OUT.mkdir(parents=True, exist_ok=True)
+              files, previews = [], {}
+              for screen, (module, name) in SCREENS.items():
+                  f = find_file(module, name)
+                  files.append(f)
+                  previews[screen] = (module, preview_functions(f))
+              (OUT / "previews.json").write_text(json.dumps(
+                  {s: {"module": m, "file": str(f.relative_to(PROJECT)), "previews": q}
+                   for (s, (m, q)), f in zip(previews.items(), files)}, indent=2))
+              print(json.dumps({s: q for s, (m, q) in previews.items()}, indent=2))
+
+              results = []
+              def record(tool, scenario, i, secs, code, count):
+                  results.append({"tool": tool, "scenario": scenario, "run": i, "seconds": round(secs, 3), "exit_code": code,
+                                  "images": count})
+                  (OUT / "results.json").write_text(json.dumps(results, indent=2))
+
+              img = OUT / "previews"
+              logs = OUT / "logs"
+
+              # 1. Cold: the first run on a fresh machine, once per tool
+              if "fast-compose" in TOOLS:
+                  record("fast-compose", "cold", 1, *render_fast_compose(files, img / "fast-compose", logs / "fast-compose" / "cold-1.log"))
+              if "android-cli" in TOOLS:
+                  record("android-cli", "cold", 1, *render_android(previews, img / "android-cli", logs / "android-cli" / "cold-1.log"))
+
+              tmp = OUT / "tmp"
+              # 2. Warm: run again with no changes; 3. Edit: after a one-line edit in every screen file
+              for scenario in ["warm", "edit"]:
+                  for i in range(1, RUNS + 1):
+                      if scenario == "edit":
+                          touch_sources(files, i)
+                      if "fast-compose" in TOOLS:
+                          record("fast-compose", scenario, i, *render_fast_compose(files, tmp / "fc", logs / "fast-compose" / f"{scenario}-{i}.log"))
+                      if "android-cli" in TOOLS:
+                          record("android-cli", scenario, i, *render_android(previews, tmp / "ac", logs / "android-cli" / f"{scenario}-{i}.log"))
+              # 4. Edit with the Android CLI renderer daemon kept alive
+              if "android-cli" in TOOLS:
+                  for i in range(1, RUNS + 1):
+                      touch_sources(files, 100 + i)
+                      record("android-cli --daemon", "edit", i, *render_android(previews, tmp / "acd", logs / "android-cli-daemon" / f"edit-{i}.log", daemon=True))
+              shutil.rmtree(tmp, ignore_errors=True)
+
+              # Summary
+              rows = {}
+              for r in results:
+                  rows.setdefault((r["scenario"], r["tool"]), []).append(r)
+              lines = ["| Scenario | Tool | Runs | Median (s) | Min (s) | Max (s) | Images | Exit codes |",
+                       "|---|---|---|---|---|---|---|---|"]
+              order = {"cold": 0, "warm": 1, "edit": 2}
+              for (sc, tool), rs in sorted(rows.items(), key=lambda kv: (order[kv[0][0]], kv[0][1])):
+                  t = [r["seconds"] for r in rs]
+                  lines.append(f"| {sc} | {tool} | {len(t)} | {statistics.median(t):.2f} | {min(t):.2f} | {max(t):.2f} | "
+                               f"{','.join(str(r['images']) for r in rs)} | {','.join(str(r['exit_code']) for r in rs)} |")
+              md = "\n".join(lines) + ("\n\nA run with 0 images failed; see its log. fast-compose exits 1 when a preview "
+                                       "reports an error, and still writes every image.")
+              (OUT / "results.md").write_text(md + "\n")
+              print("\n" + md)
+              summary = os.environ.get("GITHUB_STEP_SUMMARY")
+              if summary:
+                  with open(summary, "a") as s:
+                      s.write("## Preview rendering benchmark: JetNews\n\n" + md + "\n")
+
+          if __name__ == "__main__":
+              main()
+          PY
+
+      - name: Run benchmark
+        env:
+          PROJECT_DIR: compose-samples/JetNews
+          OUT_DIR: bench-out
+          RUNS: ${{ inputs.runs }}
+          TOOLS: ${{ inputs.tools }}
+          ANDROID_PREVIEW_ARGS: ${{ inputs.android_preview_args }}
+          ANDROID_BUILD_ARGS: ${{ inputs.android_build_args }}
+        run: python3 bench.py
+
+      - name: Upload Fast Compose previews
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: previews-fast-compose
+          path: bench-out/previews/fast-compose
+          if-no-files-found: ignore
+
+      - name: Upload Android CLI previews
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: previews-android-cli
+          path: bench-out/previews/android-cli
+          if-no-files-found: ignore
+
+      - name: Upload results and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: benchmark-results
+          path: |
+            bench-out/machine.txt
+            bench-out/android-preview-help.txt
+            bench-out/previews.json
+            bench-out/results.json
+            bench-out/results.md
+            bench-out/logs
+          if-no-files-found: ignore
