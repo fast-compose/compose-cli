@@ -46,7 +46,7 @@ What it finds:
 | Runtime errors | `Index 3 out of bounds for length 3` |
 | Invalid `@Preview` arguments | `@Preview widthDp: …` |
 | Crashes while composing, measuring or drawing | `Preview crashed: IllegalStateException: …` |
-| Files that don't finish loading in 20 seconds | `Timed out loading the files the preview uses` |
+| Files that don't finish loading in 60 seconds | `Timed out loading the files the preview uses` |
 
 A file with parse errors isn't run: only its parse errors are reported.
 
