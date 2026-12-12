@@ -64,7 +64,7 @@ class Workspace(private val settings: ProjectSettings) : Closeable {
 
     /** With `--modules`, the folders of every module of [file]'s Gradle project; null without it or outside a project. */
     private fun modulesOf(file: SourceText): ModuleFolders? {
-        if (!settings.modules || file.virtual) return null
+        if (settings.modules != true || file.virtual) return null
         val root = GradleModules.rootOf(File(file.path)) ?: return null
         return modules.getOrPut(root) { GradleModules.scan(root) }
     }

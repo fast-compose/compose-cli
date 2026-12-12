@@ -86,7 +86,12 @@ class ModulesTest {
 
     @Test
     fun parsesModules() {
-        assertTrue(Options.parse(listOf("render", "-m")).project.modules)
-        assertTrue(Options.parse(listOf("render", "--modules")).project.modules)
+        assertEquals(true, Options.parse(listOf("render", "-m")).project.modules)
+        assertEquals(true, Options.parse(listOf("render", "--modules")).project.modules)
+        assertEquals(false, Options.parse(listOf("mcp", "--no-modules")).project.modules)
+        // The MCP server reads every module unless told not to; the other commands only with -m.
+        assertEquals(true, Options.parse(listOf("mcp")).project.forMcp().modules)
+        assertEquals(false, Options.parse(listOf("mcp", "--no-modules")).project.forMcp().modules)
+        assertEquals(null, Options.parse(listOf("render")).project.modules)
     }
 }

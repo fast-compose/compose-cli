@@ -203,7 +203,8 @@ previews whose `LaunchedEffect` changes state after a delay, or that show images
 
 | Option | Effect |
 |---|---|
-| `-m`, `--modules` | Reads every module of the file's Gradle project: their `main` and `commonMain` sources and resources |
+| `-m`, `--modules` | Reads every module of the file's Gradle project: their `main` and `commonMain` sources and resources. `mcp` does this by default |
+| `--no-modules` | Reads only the file's own module |
 | `--no-sources` | Doesn't read other project files; the file must declare everything it uses besides bindings |
 | `--source-root DIR` | Another source root to look declarations up in, after the file's own (repeatable) |
 | `--res DIR` | Another `res/` or `composeResources/` folder, before the file's own (repeatable) |
