@@ -37,7 +37,7 @@ The tests render previews off-screen, so they need no display; they run on CI ma
 ## Distribution
 
 ```
-fast-compose-0.3.0/
+fast-compose-<version>-<target>/
   bin/
     fast-compose          start script for macOS and Linux
     fast-compose.bat      start script for Windows
@@ -122,13 +122,13 @@ localEngine=../fast-compose
 | Compose, Material 3, coroutines, serialization | `gradle/libs.versions.toml` |
 
 Every build takes the newest engine release. Gradle checks for a newer one once a day; `--refresh-dependencies`
-checks now. To pin a version, set `fastCompose` to it, e.g. `"0.3.0"`.
+checks now. To pin a version, set `fastCompose` to it.
 
 `fast-compose version` prints the CLI's version, from the jar's manifest, with the engine and Compose versions it was
 built with, from the engine's `FastComposeInfo`:
 
 ```
-Fast Compose CLI 0.3.0 (Fast Compose 0.3.0, Jetpack Compose 1.12.2)
+Fast Compose CLI <version> (Fast Compose <engine version>, Jetpack Compose <Compose version>)
 ```
 
 ## CI and releases
@@ -151,12 +151,12 @@ Pushes and merges to `main` run nothing.
 
 Each packaging job fails if its zip has no `runtime/bin/java`, since that means it was built on the wrong system.
 
-To release, push a tag: `git tag v0.3.0 && git push origin v0.3.0`. Each packaging job writes `cliVersion=0.3.0` to
-`local.properties` before building, so the zips and `fast-compose version` show the tag's version. The release is
-named after the version, with notes generated from the merged pull requests.
+To release, push a tag `v<version>`: `git tag v<version> && git push origin v<version>`. Each packaging job writes
+`cliVersion=<version>` to `local.properties` before building, so the zips and `fast-compose version` show the tag's
+version. The release is named after the version, with notes generated from the merged pull requests.
 
 For a local build with a version, add it to `local.properties`:
 
 ```properties
-cliVersion=0.3.0
+cliVersion=<version>
 ```
