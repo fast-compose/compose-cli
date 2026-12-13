@@ -89,11 +89,12 @@ jobs:
       - name: Set version from tag
         run: echo "cliVersion=${GITHUB_REF_NAME#v}" >> local.properties
 
-      # Fails if the runner isn't the target's system, since the zip would have no Java runtime.
+      # Fails if the runner isn't the target's system, since the zip would have no Java runtime. Lists the zip with the
+      # JDK's jar tool, since not every runner has unzip (windows-11-arm doesn't).
       - name: Package
         run: |
           ./gradlew distZip -Ptarget=${{ matrix.target }} --stacktrace
-          unzip -l build/distributions/*-${{ matrix.target }}.zip | grep -q "/runtime/bin/java"
+          jar tf build/distributions/*-${{ matrix.target }}.zip | grep -q "/runtime/bin/java"
 
       - name: Upload the distribution
         uses: actions/upload-artifact@v7
