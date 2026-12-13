@@ -157,12 +157,16 @@ val jlinkRuntime = tasks.register<Exec>("jlinkRuntime") {
 }
 
 // The distribution ships the shrunk icons jar in place of the full one, and the Java runtime when it is built.
+// Compose Multiplatform 1.13 publishes some desktop modules, such as runtime-saveable, as stub jars that depend on the
+// androidx jars of the same file name; the distribution keeps the androidx jar, which has the classes.
 distributions.main {
     contents {
         val shrunk = layout.buildDirectory.dir("shrunk-icons").get().asFile
+        val androidxJars = configurations.runtimeClasspath.get().filter { "androidx." in it.path }
         from(shrinkIcons) { into("lib") }
         eachFile {
             if (name.startsWith(ShrinkIcons.ICONS_JAR) && !file.startsWith(shrunk)) exclude()
+            if ("androidx." !in file.path && androidxJars.any { it.name == name }) exclude()
         }
         if (bundleRuntime) {
             from(jlinkRuntime) { into("runtime") }

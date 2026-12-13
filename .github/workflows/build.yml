@@ -85,7 +85,7 @@ jobs:
 
       - run: chmod +x gradlew
 
-      # The version comes from the tag: v0.3.0 builds 0.3.0.
+      # The version comes from the tag
       - name: Set version from tag
         run: echo "cliVersion=${GITHUB_REF_NAME#v}" >> local.properties
 

@@ -38,6 +38,7 @@ import ma7moud3ly.fast.compose.bindings.resources.ResourceProvider
 import ma7moud3ly.fast.compose.interpreter.ExternalResolver
 import ma7moud3ly.fast.compose.interpreter.Interpreter
 import ma7moud3ly.fast.compose.interpreter.LocalExternalResolver
+import ma7moud3ly.fast.compose.interpreter.ParseCache
 import ma7moud3ly.fast.compose.interpreter.Registry
 import ma7moud3ly.fast.compose.interpreter.SourceProvider
 import ma7moud3ly.fast.compose.parser.Diagnostic
@@ -65,6 +66,7 @@ class RenderRequest(
     val density: Float,
     val waitMs: Long,
     val sources: SourceProvider?,
+    val parseCache: ParseCache? = null,
     val resources: ResourceProvider,
     val externals: ExternalResolver?,
     val capture: Boolean,
@@ -141,7 +143,7 @@ class Renderer : Closeable {
             ImageComposeScene(widthPx, heightPx, Density(request.density, config.fontScale), dispatcher) {
                 PreviewFrame(config, window, onSize = { contentSize = it }) {
                     CompositionLocalProvider(LocalExternalResolver provides request.externals) {
-                        val current = rememberComposeCode(request.file.text, request.file.path, request.sources)
+                        val current = rememberComposeCode(request.file.text, request.file.path, request.sources, parseCache = request.parseCache)
                         code = current
                         val arguments = rememberPreviewArguments(current, request, registry)
                         FastComposeContent(
@@ -228,7 +230,7 @@ class Renderer : Closeable {
     private companion object {
         const val FRAME_MS = 16L
         const val MIN_FRAMES = 2
-        const val LOAD_TIMEOUT_NS = 20_000_000_000L
+        const val LOAD_TIMEOUT_NS = 60_000_000_000L
     }
 }
 

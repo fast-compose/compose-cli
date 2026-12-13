@@ -1,9 +1,9 @@
 [versions]
-kotlin = "2.4.21"
+kotlin = "2.5.0"
 # The newest Fast Compose release on Maven Central, resolved at build time.
 fastCompose = "latest.release"
-composeMultiplatform = "1.12.2"
-material3 = "1.12.0-alpha03"
+composeMultiplatform = "1.13.0"
+material3 = "1.13.0"
 kotlinx-coroutines = "1.11.0"
 kotlinx-serialization = "1.12.0"
 kotlinx-datetime = "0.7.1"

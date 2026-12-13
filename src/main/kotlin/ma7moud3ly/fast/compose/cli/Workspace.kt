@@ -9,6 +9,7 @@ import ma7moud3ly.fast.compose.bindings.resources.MemoryResources
 import ma7moud3ly.fast.compose.bindings.resources.ResourceProvider
 import ma7moud3ly.fast.compose.interpreter.ExternalResolver
 import ma7moud3ly.fast.compose.interpreter.LoadedSources
+import ma7moud3ly.fast.compose.interpreter.ParseCache
 import ma7moud3ly.fast.compose.interpreter.SourceLoader
 import ma7moud3ly.fast.compose.interpreter.SourceProvider
 import ma7moud3ly.fast.compose.interpreter.jvm.GradleJars
@@ -58,9 +59,12 @@ class Workspace(private val settings: ProjectSettings) : Closeable {
 
     private val modules = mutableMapOf<File, ModuleFolders>()
 
+    /** Project files parsed once for every preview and file of the run. */
+    val parseCache = ParseCache()
+
     /** With `--modules`, the folders of every module of [file]'s Gradle project; null without it or outside a project. */
     private fun modulesOf(file: SourceText): ModuleFolders? {
-        if (!settings.modules || file.virtual) return null
+        if (settings.modules != true || file.virtual) return null
         val root = GradleModules.rootOf(File(file.path)) ?: return null
         return modules.getOrPut(root) { GradleModules.scan(root) }
     }
@@ -78,7 +82,7 @@ class Workspace(private val settings: ProjectSettings) : Closeable {
     /** The files [file] uses, with names imported from the project that no file declares; null without sources. */
     fun load(file: SourceText): LoadedSources? {
         val sources = sources(file) ?: return null
-        return runBlocking { SourceLoader(sources).load(file.parsed.program) }
+        return runBlocking { SourceLoader(sources, parseCache = parseCache).load(file.parsed.program) }
     }
 
     /**

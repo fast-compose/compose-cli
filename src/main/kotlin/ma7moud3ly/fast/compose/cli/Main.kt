@@ -45,7 +45,8 @@ Options:
   --density N           Pixels per dp in images (default: 2)
   --wait MS             Time to let effects, animations and images settle before capture (default: 300)
   -m, --modules         Read every module of the file's Gradle project: their main and commonMain sources and
-                        resources, not only the file's own module
+                        resources, not only the file's own module (mcp does this unless --no-modules)
+  --no-modules          Read only the file's own module
   --no-sources          Don't read other project files; the file must declare what it uses
   --source-root DIR     Another source root to look up declarations in (repeatable)
   --res DIR             Another res/ or composeResources/ folder (repeatable)
@@ -73,7 +74,7 @@ fun run(options: Options): Int = when (options.command) {
     "check" -> runFiles(options, Mode.CHECK)
     "list" -> runFiles(options, Mode.LIST)
     "render" -> runFiles(options, Mode.RENDER)
-    "mcp" -> PreviewService(options.project).use { McpServer(it).run(); 0 }
+    "mcp" -> PreviewService(options.project.forMcp()).use { McpServer(it).run(); 0 }
     "version", "--version", "-v" -> println(VERSION_TEXT).let { 0 }
     "help", "-h", "--help" -> println("$VERSION_TEXT\n\n$USAGE").let { 0 }
     else -> throw UsageError("Unknown command '${options.command}'")

@@ -153,7 +153,7 @@ shipping.
 | `Unresolved reference 'X' (imported from app.ui)` | No file declares it under the searched roots; add `--modules` to read every module |
 | `'Instant' (kotlinx.datetime) has no binding` | The project uses kotlinx-datetime 0.6, the CLI ships 0.7; pass the project's own jar with `--classpath` ([Projects](docs/PROJECTS.md#library-code)) |
 | `UnsupportedClassVersionError … class file version 65.0` | The installation has no `runtime/` and the Java in `JAVA_HOME` is older than 21 |
-| `Timed out loading the files the preview uses` | Loading took over 20 seconds; check the other files the preview reaches |
+| `Timed out loading the files the preview uses` | Loading took over 60 seconds; check the other files the preview reaches |
 | `Preview crashed: …` | Compose threw while drawing; the message names the exception |
 | `The language tag und is not well-formed …` | A harmless engine message on stderr; `--quiet` or `2>nul` hides it |
 

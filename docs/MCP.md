@@ -16,8 +16,11 @@ The tools read the same files and use the same engine as the [commands](COMMANDS
 The server is the `fast-compose` command with the argument `mcp`. Options after `mcp` apply to every tool call:
 
 ```bash
-fast-compose mcp --modules --classpath @app/build/preview-classpath.txt
+fast-compose mcp --classpath @app/build/preview-classpath.txt
 ```
+
+The server reads every module of a file's Gradle project, as `--modules` does for the commands. `--no-modules` reads
+only the file's own module.
 
 On Windows, MCP clients start servers without a shell and can't run `.bat` files directly, so the examples below
 start it through `cmd`. Alternatively, give the full path to `fast-compose.bat`.

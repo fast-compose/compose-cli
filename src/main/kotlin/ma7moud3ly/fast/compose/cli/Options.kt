@@ -43,11 +43,15 @@ data class RenderSettings(
 /** Where previews find other files, resources and library code. */
 data class ProjectSettings(
     val sources: Boolean = true,
-    val modules: Boolean = false,
+    /** Whether to read every module of a file's Gradle project; null leaves it to the command (see [forMcp]). */
+    val modules: Boolean? = null,
     val sourceRoots: List<File> = emptyList(),
     val resourceFolders: List<File> = emptyList(),
     val classpath: List<File> = emptyList(),
 )
+
+/** The settings of the MCP server: an agent works across the project, so every module is read unless `--no-modules`. */
+fun ProjectSettings.forMcp(): ProjectSettings = if (modules == null) copy(modules = true) else this
 
 /** A parsed command line. */
 data class Options(
@@ -100,6 +104,7 @@ data class Options(
                     )
                     "--no-sources" -> project = project.copy(sources = false)
                     "-m", "--modules" -> project = project.copy(modules = true)
+                    "--no-modules" -> project = project.copy(modules = false)
                     "--source-root" -> project = project.copy(sourceRoots = project.sourceRoots + File(value()))
                     "--res" -> project = project.copy(resourceFolders = project.resourceFolders + File(value()))
                     "--classpath", "-cp" -> project = project.copy(classpath = project.classpath + classpath(value()))

@@ -66,6 +66,7 @@ class PreviewService(project: ProjectSettings) : Closeable {
                     density = settings.density,
                     waitMs = settings.waitMs,
                     sources = sources,
+                    parseCache = workspace.parseCache,
                     resources = resources,
                     externals = workspace.externals,
                     capture = mode == Mode.RENDER,
